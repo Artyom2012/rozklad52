@@ -1,5 +1,5 @@
 
-                    package ua.school.rozklad9b
+                  package ua.school.rozklad9b
 
 import android.app.AlarmManager
 import android.app.PendingIntent
@@ -26,7 +26,7 @@ class ScheduleWidget : AppWidgetProvider() {
         val pending = goAsync()
         Thread {
             try {
-                update(app, false)
+                update(app, false, appWidgetIds)
             } catch (e: Exception) {
                 // оставляем то, что уже показано
             } finally {
@@ -43,7 +43,7 @@ class ScheduleWidget : AppWidgetProvider() {
             val pending = goAsync()
             Thread {
                 try {
-                    update(app, force)
+                    update(app, force, null)
                 } catch (e: Exception) {
                     // оставляем то, что уже показано
                 } finally {
@@ -66,12 +66,12 @@ class ScheduleWidget : AppWidgetProvider() {
             Row(R.id.row2, R.id.num2, R.id.name2, R.id.sub2, R.id.bar2)
         )
 
-        fun update(ctx: Context, force: Boolean) {
+        fun update(ctx: Context, force: Boolean, explicitIds: IntArray? = null) {
             val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
             // 1) сразу рисуем то, что есть (кэш или копия из приложения)
             var schedule = loadSchedule(ctx)
-            render(ctx, schedule, prefs.getBoolean("live", false))
+            render(ctx, schedule, prefs.getBoolean("live", false), explicitIds)
             scheduleNext(ctx, schedule)
 
             // 2) пробуем обновить с сайта
@@ -89,7 +89,7 @@ class ScheduleWidget : AppWidgetProvider() {
                 } catch (e: Exception) {
                     prefs.edit().putBoolean("live", false).apply()
                 }
-                render(ctx, schedule, prefs.getBoolean("live", false))
+                render(ctx, schedule, prefs.getBoolean("live", false), explicitIds)
                 scheduleNext(ctx, schedule)
             }
         }
@@ -121,7 +121,7 @@ class ScheduleWidget : AppWidgetProvider() {
             return scheduleFromJson(text)
         }
 
-        private fun render(ctx: Context, schedule: Schedule, live: Boolean) {
+        private fun render(ctx: Context, schedule: Schedule, live: Boolean, explicitIds: IntArray?) {
             val v = computeView(schedule, Calendar.getInstance())
             val rv = RemoteViews(ctx.packageName, R.layout.widget)
 
@@ -135,8 +135,6 @@ class ScheduleWidget : AppWidgetProvider() {
                 rv.setTextViewText(r.name, "Уроків немає")
                 rv.setTextViewText(r.sub, "")
                 rv.setViewVisibility(r.bar, View.GONE)
-                rv.setInt(r.root, "setBackgroundResource", R.drawable.glass_row)
-                rv.setInt(r.num, "setBackgroundResource", R.drawable.num_bg)
                 rv.setViewVisibility(ROWS[1].root, View.INVISIBLE)
             } else {
                 for ((i, r) in ROWS.withIndex()) {
@@ -160,9 +158,7 @@ class ScheduleWidget : AppWidgetProvider() {
                     rv.setTextViewText(r.name, title)
                     rv.setTextViewText(r.sub, sub)
 
-                    rv.setInt(r.root, "setBackgroundResource", if (isNow) R.drawable.glass_row_now else R.drawable.glass_row)
-                    rv.setInt(r.num, "setBackgroundResource", if (isNow) R.drawable.num_bg_now else R.drawable.num_bg)
-                    rv.setTextColor(r.num, if (isNow) 0xFF0A3D27.toInt() else 0xFFFFFFFF.toInt())
+                    rv.setTextColor(r.num, if (isNow) 0xFFD2FF6A.toInt() else 0xFFFFFFFF.toInt())
                     rv.setTextColor(r.name, if (past) 0x99FFFFFF.toInt() else 0xFFFFFFFF.toInt())
                     rv.setTextColor(r.sub, if (past) 0x77EAFFF4.toInt() else 0xD9EAFFF4.toInt())
 
@@ -185,7 +181,7 @@ class ScheduleWidget : AppWidgetProvider() {
             rv.setOnClickPendingIntent(R.id.root, pi)
 
             val mgr = AppWidgetManager.getInstance(ctx)
-            val ids = mgr.getAppWidgetIds(ComponentName(ctx, ScheduleWidget::class.java))
+            val ids = explicitIds ?: mgr.getAppWidgetIds(ComponentName(ctx, ScheduleWidget::class.java))
             if (ids.isNotEmpty()) {
                 mgr.updateAppWidget(ids, rv)
             }
