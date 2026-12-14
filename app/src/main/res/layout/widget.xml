@@ -3,27 +3,18 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:padding="8dp"
-    android:background="@drawable/widget_bg">
+    android:padding="10dp"
+    android:background="#E6102A20">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="22dp"
         android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:paddingLeft="4dp"
-        android:paddingRight="4dp">
-
-        <ImageView
-            android:layout_width="14dp"
-            android:layout_height="22dp"
-            android:src="@drawable/ic_player"
-            android:scaleType="fitCenter" />
+        android:gravity="center_vertical">
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginLeft="6dp"
             android:text="9-Б"
             android:textColor="#FFFFFF"
             android:textSize="15sp"
@@ -38,7 +29,7 @@
             android:id="@+id/date"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="@string/loading"
+            android:text="Завантаження..."
             android:textColor="#D9EAFFF4"
             android:textSize="11sp"
             android:textStyle="bold" />
@@ -59,7 +50,7 @@
         android:layout_height="0dp"
         android:layout_weight="1"
         android:layout_marginTop="4dp"
-        android:background="@drawable/glass_row">
+        android:background="#26FFFFFF">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -74,7 +65,7 @@
                 android:layout_width="24dp"
                 android:layout_height="24dp"
                 android:gravity="center"
-                android:background="@drawable/num_bg"
+                android:background="#33FFFFFF"
                 android:textColor="#FFFFFF"
                 android:textSize="12sp"
                 android:textStyle="bold" />
@@ -127,7 +118,7 @@
         android:layout_height="0dp"
         android:layout_weight="1"
         android:layout_marginTop="4dp"
-        android:background="@drawable/glass_row">
+        android:background="#26FFFFFF">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -142,7 +133,7 @@
                 android:layout_width="24dp"
                 android:layout_height="24dp"
                 android:gravity="center"
-                android:background="@drawable/num_bg"
+                android:background="#33FFFFFF"
                 android:textColor="#FFFFFF"
                 android:textSize="12sp"
                 android:textStyle="bold" />
