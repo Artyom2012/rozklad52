@@ -1,9 +1,10 @@
-package ua.school.rozklad9b
+
+                    package ua.school.rozklad9b
 
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
-import android.content.BroadcastReceiver
+import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -14,21 +15,42 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Calendar
 
-class ScheduleWidget : BroadcastReceiver() {
+class ScheduleWidget : AppWidgetProvider() {
 
-    override fun onReceive(context: Context, intent: Intent) {
+    override fun onUpdate(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetIds: IntArray
+    ) {
         val app = context.applicationContext
-        val force = intent.action == ACTION_REFRESH
         val pending = goAsync()
         Thread {
             try {
-                update(app, force)
+                update(app, false)
             } catch (e: Exception) {
                 // оставляем то, что уже показано
             } finally {
                 pending.finish()
             }
         }.start()
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        if (intent.action == ACTION_REFRESH || intent.action == ACTION_TICK) {
+            val app = context.applicationContext
+            val force = intent.action == ACTION_REFRESH
+            val pending = goAsync()
+            Thread {
+                try {
+                    update(app, force)
+                } catch (e: Exception) {
+                    // оставляем то, что уже показано
+                } finally {
+                    pending.finish()
+                }
+            }.start()
+        }
     }
 
     companion object {
@@ -162,7 +184,11 @@ class ScheduleWidget : BroadcastReceiver() {
             )
             rv.setOnClickPendingIntent(R.id.root, pi)
 
-            AppWidgetManager.getInstance(ctx).updateAppWidget(ComponentName(ctx, ScheduleWidget::class.java), rv)
+            val mgr = AppWidgetManager.getInstance(ctx)
+            val ids = mgr.getAppWidgetIds(ComponentName(ctx, ScheduleWidget::class.java))
+            if (ids.isNotEmpty()) {
+                mgr.updateAppWidget(ids, rv)
+            }
         }
 
         private fun scheduleNext(ctx: Context, schedule: Schedule) {
