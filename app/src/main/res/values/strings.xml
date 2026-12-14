@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_desc">Розклад 9-Б: два найближчі уроки</string>
+    <string name="loading">Завантаження…</string>
+</resources>
