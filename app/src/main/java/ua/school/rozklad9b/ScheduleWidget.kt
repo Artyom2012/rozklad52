@@ -1,5 +1,4 @@
-
-                  package ua.school.rozklad9b
+package ua.school.rozklad9b
 
 import android.app.AlarmManager
 import android.app.PendingIntent
@@ -23,12 +22,24 @@ class ScheduleWidget : AppWidgetProvider() {
         appWidgetIds: IntArray
     ) {
         val app = context.applicationContext
+        // 1. СИНХРОННО рисуем начальный виджет сразу в onUpdate (критично для Xiaomi MIUI/HyperOS)
+        try {
+            val schedule = loadSchedule(app)
+            val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            render(app, schedule, prefs.getBoolean("live", false), appWidgetIds)
+        } catch (e: Exception) {
+            // Запасной минимальный виджет, если кэш ещё не прочитан
+            val fallback = RemoteViews(app.packageName, R.layout.widget)
+            fallback.setTextViewText(R.id.date, "9-Б")
+            appWidgetManager.updateAppWidget(appWidgetIds, fallback)
+        }
+
+        // 2. В фоне обновляем расписание с сайта и ставим таймер
         val pending = goAsync()
         Thread {
             try {
                 update(app, false, appWidgetIds)
-            } catch (e: Exception) {
-                // оставляем то, что уже показано
+            } catch (_: Exception) {
             } finally {
                 pending.finish()
             }
@@ -44,8 +55,7 @@ class ScheduleWidget : AppWidgetProvider() {
             Thread {
                 try {
                     update(app, force, null)
-                } catch (e: Exception) {
-                    // оставляем то, что уже показано
+                } catch (_: Exception) {
                 } finally {
                     pending.finish()
                 }
@@ -69,12 +79,10 @@ class ScheduleWidget : AppWidgetProvider() {
         fun update(ctx: Context, force: Boolean, explicitIds: IntArray? = null) {
             val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-            // 1) сразу рисуем то, что есть (кэш или копия из приложения)
             var schedule = loadSchedule(ctx)
             render(ctx, schedule, prefs.getBoolean("live", false), explicitIds)
             scheduleNext(ctx, schedule)
 
-            // 2) пробуем обновить с сайта
             val now = System.currentTimeMillis()
             if (force || now - prefs.getLong("fetched", 0L) > REFETCH_MS) {
                 try {
@@ -86,7 +94,7 @@ class ScheduleWidget : AppWidgetProvider() {
                         .putBoolean("live", true)
                         .apply()
                     schedule = fresh
-                } catch (e: Exception) {
+                } catch (_: Exception) {
                     prefs.edit().putBoolean("live", false).apply()
                 }
                 render(ctx, schedule, prefs.getBoolean("live", false), explicitIds)
@@ -113,8 +121,7 @@ class ScheduleWidget : AppWidgetProvider() {
             if (saved != null) {
                 try {
                     return scheduleFromJson(saved)
-                } catch (e: Exception) {
-                    // битый кэш: берём копию из приложения
+                } catch (_: Exception) {
                 }
             }
             val text = ctx.assets.open("snapshot.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -173,7 +180,6 @@ class ScheduleWidget : AppWidgetProvider() {
                 }
             }
 
-            // нажатие на виджет: обновить с сайта
             val refresh = Intent(ctx, ScheduleWidget::class.java).setAction(ACTION_REFRESH)
             val pi = PendingIntent.getBroadcast(
                 ctx, 1, refresh, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -188,13 +194,17 @@ class ScheduleWidget : AppWidgetProvider() {
         }
 
         private fun scheduleNext(ctx: Context, schedule: Schedule) {
-            val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-            val tick = Intent(ctx, ScheduleWidget::class.java).setAction(ACTION_TICK)
-            val pi = PendingIntent.getBroadcast(
-                ctx, 0, tick, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            val at = nextTickMillis(schedule, Calendar.getInstance())
-            am.setAndAllowWhileIdle(AlarmManager.RTC, at, pi)
+            try {
+                val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                val tick = Intent(ctx, ScheduleWidget::class.java).setAction(ACTION_TICK)
+                val pi = PendingIntent.getBroadcast(
+                    ctx, 0, tick, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                val at = nextTickMillis(schedule, Calendar.getInstance())
+                am.setAndAllowWhileIdle(AlarmManager.RTC, at, pi)
+            } catch (_: Exception) {
+                // Игнорируем ограничение будильников на Android 14+
+            }
         }
     }
 }
