@@ -22,19 +22,16 @@ class ScheduleWidget : AppWidgetProvider() {
         appWidgetIds: IntArray
     ) {
         val app = context.applicationContext
-        // 1. СИНХРОННО рисуем начальный виджет сразу в onUpdate (критично для Xiaomi MIUI/HyperOS)
         try {
             val schedule = loadSchedule(app)
             val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             render(app, schedule, prefs.getBoolean("live", false), appWidgetIds)
         } catch (e: Exception) {
-            // Запасной минимальный виджет, если кэш ещё не прочитан
             val fallback = RemoteViews(app.packageName, R.layout.widget)
             fallback.setTextViewText(R.id.date, "9-Б")
             appWidgetManager.updateAppWidget(appWidgetIds, fallback)
         }
 
-        // 2. В фоне обновляем расписание с сайта и ставим таймер
         val pending = goAsync()
         Thread {
             try {
@@ -69,11 +66,11 @@ class ScheduleWidget : AppWidgetProvider() {
         private const val PREFS = "rozklad"
         private const val REFETCH_MS = 25 * 60_000L
 
-        private class Row(val root: Int, val num: Int, val name: Int, val sub: Int, val bar: Int)
+        private class Row(val root: Int, val num: Int, val name: Int, val sub: Int)
 
         private val ROWS = listOf(
-            Row(R.id.row1, R.id.num1, R.id.name1, R.id.sub1, R.id.bar1),
-            Row(R.id.row2, R.id.num2, R.id.name2, R.id.sub2, R.id.bar2)
+            Row(R.id.row1, R.id.num1, R.id.name1, R.id.sub1),
+            Row(R.id.row2, R.id.num2, R.id.name2, R.id.sub2)
         )
 
         fun update(ctx: Context, force: Boolean, explicitIds: IntArray? = null) {
@@ -141,7 +138,6 @@ class ScheduleWidget : AppWidgetProvider() {
                 rv.setTextViewText(r.num, "–")
                 rv.setTextViewText(r.name, "Уроків немає")
                 rv.setTextViewText(r.sub, "")
-                rv.setViewVisibility(r.bar, View.GONE)
                 rv.setViewVisibility(ROWS[1].root, View.INVISIBLE)
             } else {
                 for ((i, r) in ROWS.withIndex()) {
@@ -168,15 +164,6 @@ class ScheduleWidget : AppWidgetProvider() {
                     rv.setTextColor(r.num, if (isNow) 0xFFD2FF6A.toInt() else 0xFFFFFFFF.toInt())
                     rv.setTextColor(r.name, if (past) 0x99FFFFFF.toInt() else 0xFFFFFFFF.toInt())
                     rv.setTextColor(r.sub, if (past) 0x77EAFFF4.toInt() else 0xD9EAFFF4.toInt())
-
-                    if (isNow) {
-                        val len = l.endMin - l.startMin
-                        val pct = if (len > 0) ((v.nowMin - l.startMin) * 100 / len).coerceIn(0, 100) else 0
-                        rv.setViewVisibility(r.bar, View.VISIBLE)
-                        rv.setProgressBar(r.bar, 100, pct, false)
-                    } else {
-                        rv.setViewVisibility(r.bar, View.GONE)
-                    }
                 }
             }
 
@@ -203,7 +190,6 @@ class ScheduleWidget : AppWidgetProvider() {
                 val at = nextTickMillis(schedule, Calendar.getInstance())
                 am.setAndAllowWhileIdle(AlarmManager.RTC, at, pi)
             } catch (_: Exception) {
-                // Игнорируем ограничение будильников на Android 14+
             }
         }
     }
