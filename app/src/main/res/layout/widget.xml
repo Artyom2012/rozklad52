@@ -1,147 +1,158 @@
-<?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/root"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:padding="10dp"
-    android:background="#E6102A20">
+package ua.school.rozklad9b
 
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="22dp"
-        android:orientation="horizontal"
-        android:gravity="center_vertical">
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.view.View
+import android.widget.RemoteViews
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.Calendar
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="9-Б v2"
-            android:textColor="#FFFFFF"
-            android:textSize="15sp"
-            android:textStyle="bold" />
+class ScheduleWidget : AppWidgetProvider() {
 
-        <Space
-            android:layout_width="0dp"
-            android:layout_height="1dp"
-            android:layout_weight="1" />
+    override fun onUpdate(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetIds: IntArray
+    ) {
+        val app = context.applicationContext
+        try {
+            val schedule = loadSchedule(app)
+            val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            render(app, schedule, prefs.getBoolean("live", false), appWidgetIds)
+        } catch (e: Exception) {
+            val fallback = RemoteViews(app.packageName, R.layout.widget)
+            fallback.setTextViewText(R.id.date, "9-Б")
+            appWidgetManager.updateAppWidget(appWidgetIds, fallback)
+        }
 
-        <TextView
-            android:id="@+id/date"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Завантаження..."
-            android:textColor="#D9EAFFF4"
-            android:textSize="11sp"
-            android:textStyle="bold" />
+        val pending = goAsync()
+        Thread {
+            try {
+                update(app, false, appWidgetIds)
+            } catch (_: Exception) {
+            } finally {
+                pending.finish()
+            }
+        }.start()
+    }
 
-        <TextView
-            android:id="@+id/dot"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginLeft="5dp"
-            android:text="●"
-            android:textColor="#FFD24D"
-            android:textSize="9sp" />
-    </LinearLayout>
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        if (intent.action == ACTION_REFRESH || intent.action == ACTION_TICK) {
+            val app = context.applicationContext
+            val force = intent.action == ACTION_REFRESH
+            val pending = goAsync()
+            Thread {
+                try {
+                    update(app, force, null)
+                } catch (_: Exception) {
+                } finally {
+                    pending.finish()
+                }
+            }.start()
+        }
+    }
 
-    <LinearLayout
-        android:id="@+id/row1"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:layout_marginTop="4dp"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:paddingLeft="10dp"
-        android:paddingRight="10dp"
-        android:background="#26FFFFFF">
+    companion object {
+        const val ACTION_REFRESH = "ua.school.rozklad9b.REFRESH"
+        const val ACTION_TICK = "ua.school.rozklad9b.TICK"
+        private const val PREFS = "rozklad"
+        private const val REFETCH_MS = 25 * 60_000L
 
-        <TextView
-            android:id="@+id/num1"
-            android:layout_width="24dp"
-            android:layout_height="24dp"
-            android:gravity="center"
-            android:background="#33FFFFFF"
-            android:textColor="#FFFFFF"
-            android:textSize="12sp"
-            android:textStyle="bold" />
+        private class Row(val root: Int, val num: Int, val name: Int, val sub: Int)
 
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:layout_marginLeft="9dp"
-            android:orientation="vertical">
+        private val ROWS = listOf(
+            Row(R.id.row1, R.id.num1, R.id.name1, R.id.sub1),
+            Row(R.id.row2, R.id.num2, R.id.name2, R.id.sub2)
+        )
 
-            <TextView
-                android:id="@+id/name1"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:maxLines="1"
-                android:ellipsize="end"
-                android:textColor="#FFFFFF"
-                android:textSize="14sp"
-                android:textStyle="bold" />
+        fun update(ctx: Context, force: Boolean, explicitIds: IntArray? = null) {
+            val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-            <TextView
-                android:id="@+id/sub1"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:maxLines="1"
-                android:ellipsize="end"
-                android:textColor="#D9EAFFF4"
-                android:textSize="10.5sp" />
-        </LinearLayout>
-    </LinearLayout>
+            var schedule = loadSchedule(ctx)
+            render(ctx, schedule, prefs.getBoolean("live", false), explicitIds)
+            scheduleNext(ctx, schedule)
 
-    <LinearLayout
-        android:id="@+id/row2"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:layout_marginTop="4dp"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:paddingLeft="10dp"
-        android:paddingRight="10dp"
-        android:background="#26FFFFFF">
+            val now = System.currentTimeMillis()
+            if (force || now - prefs.getLong("fetched", 0L) > REFETCH_MS) {
+                try {
+                    val data = extractData(fetchHtml())
+                    val fresh = buildSchedule(data)
+                    prefs.edit()
+                        .putString("schedule", scheduleToJson(fresh))
+                        .putLong("fetched", now)
+                        .putBoolean("live", true)
+                        .apply()
+                    schedule = fresh
+                } catch (_: Exception) {
+                    prefs.edit().putBoolean("live", false).apply()
+                }
+                render(ctx, schedule, prefs.getBoolean("live", false), explicitIds)
+                scheduleNext(ctx, schedule)
+            }
+        }
 
-        <TextView
-            android:id="@+id/num2"
-            android:layout_width="24dp"
-            android:layout_height="24dp"
-            android:gravity="center"
-            android:background="#33FFFFFF"
-            android:textColor="#FFFFFF"
-            android:textSize="12sp"
-            android:textStyle="bold" />
+        private fun fetchHtml(): String {
+            val conn = URL(SOURCE_URL).openConnection() as HttpURLConnection
+            conn.connectTimeout = 6000
+            conn.readTimeout = 8000
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Android)")
+            try {
+                if (conn.responseCode != 200) throw IOException("HTTP " + conn.responseCode)
+                return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            } finally {
+                conn.disconnect()
+            }
+        }
 
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:layout_marginLeft="9dp"
-            android:orientation="vertical">
+        private fun loadSchedule(ctx: Context): Schedule {
+            val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val saved = prefs.getString("schedule", null)
+            if (saved != null) {
+                try {
+                    return scheduleFromJson(saved)
+                } catch (_: Exception) {
+                }
+            }
+            val text = ctx.assets.open("snapshot.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
+            return scheduleFromJson(text)
+        }
 
-            <TextView
-                android:id="@+id/name2"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:maxLines="1"
-                android:ellipsize="end"
-                android:textColor="#FFFFFF"
-                android:textSize="14sp"
-                android:textStyle="bold" />
+        private fun render(ctx: Context, schedule: Schedule, live: Boolean, explicitIds: IntArray?) {
+            val v = computeView(schedule, Calendar.getInstance())
+            val rv = RemoteViews(ctx.packageName, R.layout.widget)
 
-            <TextView
-                android:id="@+id/sub2"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:maxLines="1"
-                android:ellipsize="end"
-                android:textColor="#D9EAFFF4"
-                android:textSize="10.5sp" />
-        </LinearLayout>
-    </LinearLayout>
-</LinearLayout>
+            rv.setTextViewText(R.id.date, v.dateText)
+            rv.setTextColor(R.id.dot, if (live) 0xFFD2FF6A.toInt() else 0xFFFFD24D.toInt())
+
+            if (v.lessons.isEmpty()) {
+                val r = ROWS[0]
+                rv.setViewVisibility(r.root, View.VISIBLE)
+                rv.setTextViewText(r.num, "–")
+                rv.setTextViewText(r.name, "Уроків немає")
+                rv.setTextViewText(r.sub, "")
+                rv.setViewVisibility(ROWS[1].root, View.INVISIBLE)
+            } else {
+                for ((i, r) in ROWS.withIndex()) {
+                    val idx = v.top + i
+                    val l = v.lessons.getOrNull(idx)
+                    if (l == null) {
+                        rv.setViewVisibility(r.root, View.INVISIBLE)
+                        continue
+                    }
+                    rv.setViewVisibility(r.root, View.VISIBLE)
+                    val isNow = idx == v.nowIdx
+                    val past = v.offset == 0 && v.nowMin >= l.endMin
+
+                    var title = l.items.map { it.name }.distinct().joinToString(" / ")
+                    if (l.items.any { it.ds }) title += "  · ДС"
+                    if (l.items.map { it.group }.filter { it != 0 }.distinct().size > 1) title += " · 2 гр."
+                    val teachers = l.items.map { it.teacher }.filter { it.isNotEmpty() }.distinct().joinToString(", ")
+                    val sub = pad(l.start) + "–" + pad(l.end
